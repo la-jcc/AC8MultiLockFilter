@@ -1,0 +1,13 @@
+# Package output
+dist/
+*.zip
+*.log
+
+# Language/tool caches
+__pycache__/
+*.pyc
+
+# Editor state
+.vs/
+.vscode/
+.idea/
