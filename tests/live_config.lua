@@ -5,9 +5,14 @@ return function(H)
     end
     for _,raw in ipairs({'','[general]\none_lock_per_target=','[general]\none_lock_per_target=abc',
         '[general]\none_lock_per_target=2','[general]\nlive_config=1\nlive_config=0',
-        '[general]\nexclude_one_lock_weapons=id:broken','[general]\nexclude_category=oops'}) do
+        '[general]\nexclude_one_lock_weapons=id:broken','[general]\nexclude_category=oops',
+        '[general]\nseeker_search_seconds=0','[general]\nseeker_search_seconds=31',
+        '[general]\nseeker_search_seconds=6.5'}) do
         H.check(M.parse(raw)==nil,'live config: reject incomplete/invalid values')
     end
+    H.check(M.parse(ini(0))['general.seeker_search_seconds']==6
+        and M.parse(ini(0)..'seeker_search_seconds=30\n')['general.seeker_search_seconds']==30,
+        'live config: missing duration defaults to six seconds and the upper supported bound is accepted')
     local raw=ini(0)
     local reads,builds,closed,ticks,logs=0,0,0,0,{}
     local old={tick=function() ticks=ticks+1 end,close=function() closed=closed+1;return true end}

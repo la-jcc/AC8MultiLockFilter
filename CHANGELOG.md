@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.5 - 2026-12-02
+
+- Fixed a case where some multi-lock seekers stayed empty after excluded wing locks were cleared and new targets entered range later.
+- Each cleared seeker can acquire one replacement. Set `seeker_search_seconds` to adjust its search window (default 6 seconds, range 1–30).
+
 ## 0.12.2 - 2026-12-01
 
 - Refresh target data each game update so a newly spawned aircraft cannot inherit details from an aircraft that used the same address.

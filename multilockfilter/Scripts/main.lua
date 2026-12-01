@@ -1,5 +1,5 @@
 -- Single dispatcher for live INI replacement. No frame-loop duplication on reload.
-local VERSION = '0.12.2'
+local VERSION = '0.12.5'
 local scripts=assert(debug.getinfo(1,'S').source:match('^@(.*[/\\])'))
 MULTILOCK_SCRIPTS=scripts
 local dir=scripts:gsub('[/\\]Scripts[/\\]$','/')
@@ -27,12 +27,13 @@ local function register(spec)
     registered[spec.Name]=signature
 end
 local factory=dofile(scripts..'runtime.lua')
+local refillLedger = {}
 local function build(raw,reloading)
     local buffered=reloading and {} or nil
     local function output(text)
         if buffered then buffered[#buffered+1]=text else log(text) end
     end
-    local runtime=factory({raw=raw,version=VERSION,register=register,reloading=reloading,
+    local runtime=factory({raw=raw,version=VERSION,register=register,reloading=reloading,refillLedger=refillLedger,
         log=reloading and output or nil})
     local function flush()
         local lines=buffered; buffered=nil

@@ -28,6 +28,10 @@ local function readIni(path)
 end
 local ini = readIni()
 local RegisterCustomProperty = options.register or RegisterCustomProperty
+local searchSeconds = tonumber(ini['general.seeker_search_seconds'])
+if not searchSeconds or searchSeconds % 1 ~= 0 or searchSeconds < 1 or searchSeconds > 30 then
+    searchSeconds = 6
+end
 local function num(key, default, lo, hi)
     local v = tonumber(ini[key])
     if not v or v ~= v then v = default end
@@ -40,6 +44,8 @@ local config = {
     weaponOnly = num('general.multilock_weapon_only', 0, 0, 1) == 1,
     persistFlag = tonumber(ini['general.one_lock_per_target']) == 1,
     broadcast = num('general.select_broadcast', 1, 0, 1) == 1,
+    diagnoseCandidates = tonumber(ini['general.diagnose_multilock_candidates']
+        or ini['general.diagnose_6aam_candidates']) == 1,
 }
 config.selection = config.selectionMode > 0
 if not (config.selection or config.multilock or config.persistFlag) then
@@ -101,21 +107,36 @@ if config.multilock then
     end)
     if not ok then log('multilock: seeker cone fields could not be registered (' .. tostring(err) .. '); seekers are emptied') end
 end
-if config.multilock and config.weaponOnly then
-    local ok = pcall(function()
+local capacityReady
+if config.multilock then
+    capacityReady = pcall(function()
         RegisterCustomProperty({Name = 'MultiLockMaxTargets', Type = PropertyTypes.IntProperty,
             BelongsToClass = '/Script/Live.LiveTargetSelectionComponent', OffsetInternal = 0x9c8})
     end)
-    if not ok then
+    if not capacityReady and config.weaponOnly then
         config.multilock = false
         log('multilock off: lock-count field could not be registered')
     end
 end
 
+local seekerWatch
+if config.multilock and capacityReady then
+    local ok = pcall(function()
+        RegisterCustomProperty({Name = 'MultiLockActiveWeaponSlot', Type = PropertyTypes.IntProperty,
+            BelongsToClass = '/Script/Live.LivePlayerWeaponActivator', OffsetInternal = 0x308})
+    end)
+    if ok then
+        seekerWatch = dofile(scripts .. 'seekerwatch.lua')(env, S, not config.diagnoseCandidates,
+            options.refillLedger, searchSeconds)
+        local mode = config.diagnoseCandidates and 'read-only' or 'one refill attempt per seeker'
+        log(string.format('SEEK WATCH on: multi-lock special weapons, %s, up to 4 Hz, %g s per cleared wing seeker',
+            mode, searchSeconds))
+    else log('SEEK WATCH off: active weapon slot unavailable') end
+elseif config.multilock then log('SEEK WATCH off: lock-count field unavailable') end
 local fix = config.selection and dofile(scripts .. 'selectfix.lua')(env, S,
     {broadcast = config.broadcast, filter = filter, cycle = config.selectionMode == 2, cycleLimit = config.cycleLimit}) or nil
 local seek = config.multilock and dofile(scripts .. 'seekerfix.lua')(env, S,
-    {filter = filter, weaponOnly = config.weaponOnly}) or nil
+    {filter = filter, weaponOnly = config.weaponOnly, watch = seekerWatch}) or nil
 local persist
 if config.persistFlag then
     local isExcluded, exErr = dofile(scripts .. 'weaponexclude.lua')(ini['general.exclude_one_lock_weapons'])
@@ -162,7 +183,7 @@ local owner, online, onlineAt, errors = nil, false, -1e9, 0
 local function frame()
     local now = os.clock()
     local pc = localController()
-    if not pc then return end
+    if not pc then if seekerWatch then seekerWatch.reset('controller unavailable') end; return end
     if now - onlineAt >= 1 then
         onlineAt = now
         local ok, net = pcall(function() local w = pc:GetWorld(); return valid(w) and valid(w.NetDriver) end)
@@ -171,11 +192,12 @@ local function frame()
         if online ~= was then log(online and 'online: idle' or 'offline: active') end
     end
     if online then
+        if seekerWatch then seekerWatch.reset('online') end
         if persist and persist.active() then persist.restore('online') end
         return
     end
     local pawn = playerPlane(pc)
-    if not pawn then return end
+    if not pawn then if seekerWatch then seekerWatch.reset('player aircraft unavailable') end; return end
     local a = pawn:GetAddress()
     if a ~= owner then
         owner, errors = a, 0
@@ -188,7 +210,7 @@ local function frame()
     if persist then persist.tick(pawn) end
     if errors >= 10 then return end
     local tsc = pawn.TargetSelectionComponent
-    if not valid(tsc) then return end
+    if not valid(tsc) then if seekerWatch then seekerWatch.reset('selector unavailable') end; return end
     if fix then fix.tick(tsc, now) end
     if seek then seek.tick(pawn, tsc, now) end
 end
@@ -197,6 +219,7 @@ local function tick()
     local ok, err = pcall(frame)
     if fix or seek then S.reset() end
     if not ok then
+        if seekerWatch then seekerWatch.reset('update failed') end
         errors = errors + 1
         log('error: ' .. tostring(err) .. (errors >= 10 and '; stopped for this sortie' or ''))
     end

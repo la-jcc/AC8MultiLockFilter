@@ -6,6 +6,8 @@ local numbers = {
     ['general.selection_cycle_limit']={8,1,64}, ['general.part_multilock_filter']={1,0,1},
     ['general.multilock_weapon_only']={0,0,1}, ['general.one_lock_per_target']={0,0,1},
     ['general.select_broadcast']={1,0,1},
+    ['general.diagnose_multilock_candidates']={0,0,1},
+    ['general.seeker_search_seconds']={6,1,30},
 }
 local strings = {'include_mainlock','exclude_mainlock','include_category','exclude_category','exclude_one_lock_weapons'}
 function M.parse(raw)
@@ -26,6 +28,8 @@ function M.parse(raw)
         end
     end
     if next(data)==nil then return nil,'config has no values' end
+    data['general.diagnose_multilock_candidates'] = data['general.diagnose_multilock_candidates']
+        or data['general.diagnose_6aam_candidates']
     local normalized={}
     for k,r in pairs(numbers) do
         local n=r[1]

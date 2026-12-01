@@ -79,6 +79,14 @@ return function(env, S)
         e.target, e.id = actual, actualId
         return ok and actualId == id, true
     end
+    function C:fillEmpty(e, target, id)
+        local read, actual, actualId = pcall(seekerTarget, e.seeker)
+        if not read then self._entries = false; return false, 'slot unreadable' end
+        e.target, e.id = actual, actualId
+        if actualId then return false, 'slot already occupied' end
+        if not self:write(e, target, id) then return false, 'write not confirmed' end
+        return true
+    end
     function C:clear(e, preferred)
         for _, way in ipairs(preferred and {preferred} or {'nil', 'invalid'}) do
             local ok, target = true, nil
@@ -86,7 +94,10 @@ return function(env, S)
             if ok then
                 local written, readable = self:write(e, target, nil)
                 if written then return true, way end
-                if not readable then break end
+                if not readable then return false end
+                -- The setter can report an error after changing the field. Trust the
+                -- verified empty slot, but do not remember a method that raised an error.
+                if e.id == nil then return true end
             end
         end
         return false
@@ -104,10 +115,8 @@ return function(env, S)
         self._view = {at = at, nose = {nose[1]/n, nose[2]/n, nose[3]/n}}
         return self._view
     end
-    function C:aim(o)
+    function C:aim(o, id)
         self._geometry = self._geometry or {}
-        local id = S.id(o)
-        if not id then return end
         if self._geometry[id] == nil then
             self._geometry[id] = false
             local v = self:getView()
@@ -131,24 +140,48 @@ return function(env, S)
         local v = self._cones[e.i]
         if v then return v[1], v[2] end
     end
-    -- Policy supplies its own category/subcategory and candidate predicate. Geometry and
-    -- iteration are shared; the policies' target identities and scopes remain distinct.
+    -- Build only on the first alternate search that can use the candidate list.
+    function C:alternates(lists, cat, sub)
+        if not self._alternates then
+            local groups = {}
+            for _, o in ipairs(lists.candList) do
+                local f = S.info(o)
+                if f and type(f.cat) == 'number' and f.cat == f.cat and
+                    type(f.sub) == 'number' and f.sub == f.sub and not lists.untarget[f.id] then
+                    local category = groups[f.cat] or {}
+                    groups[f.cat] = category
+                    local group = category[f.sub] or {}
+                    category[f.sub] = group
+                    group[#group + 1] = {target = o, id = f.id}
+                end
+            end
+            self._alternates = groups
+        end
+        local category = self._alternates[cat]
+        return category and category[sub]
+    end
+
     function C:another(e, cat, sub, held, accepts)
         local c, r = self:cone(e)
         if not c then return nil, 'seeker cone unreadable' end
         if not self:getView() then return nil, 'aircraft position unreadable' end
-        local pc, pd = self:aim(e.target)
+        local pc, pd = self:aim(e.target, e.id)
         if not pc then return nil, 'target position unreadable' end
         if pc < c - 0.02 or pd > r * 1.05 then return nil, 'cone model does not hold', {pc, pd, c, r} end
+        return self:bestAlternate(cat, sub, held, accepts, c, r)
+    end
+
+    function C:bestAlternate(cat, sub, held, accepts, c, r)
         local l = self:lists()
         if not l.ok then return nil, 'candidate lists unreadable' end
+        local candidates = self:alternates(l, cat, sub)
+        if not candidates then return nil, 'no free target in the cone' end
         local best, bestCos
-        for _, o in ipairs(l.candList) do
-            local f = S.info(o)
-            if f and cat ~= nil and f.cat == cat and (sub == nil or f.sub == sub) and (held[f.id] or 0) == 0
-                and not l.untarget[f.id] and (not accepts or accepts(o)) then
-                local oc, od = self:aim(o)
-                if oc and oc >= c and od <= r and (not bestCos or oc > bestCos) then best, bestCos = o, oc end
+        for _, candidate in ipairs(candidates) do
+            local target, id = candidate.target, candidate.id
+            if (held[id] or 0) == 0 and accepts(target, id) then
+                local oc, od = self:aim(target, id)
+                if oc and oc >= c and od <= r and (not bestCos or oc > bestCos) then best, bestCos = target, oc end
             end
         end
         return best, not best and 'no free target in the cone' or nil

@@ -562,7 +562,7 @@ do
     w.tsc.MultiLockMaxTargets = 1
     writeConfig('[general]\npart_selection_filter=0\npart_multilock_filter=1\nmultilock_weapon_only=1\nexclude_category=0/36\n')
     dofile(MOD .. 'Scripts/main.lua')
-    check(registered.MultiLockMaxTargets == 0x9c8, 'main: lock capacity registered only for the weapon gate')
+    check(registered.MultiLockMaxTargets == 0x9c8, 'main: weapon gate reads the current lock capacity')
     w.special = false
     loop()
     check(w.seekers[2].LockonTarget == w.turret1, 'main: ordinary weapon lock is not corrected')
@@ -624,7 +624,7 @@ do
     check(w.seekers[2].LockonTarget==w.turret1,'live integration: first changed file observation leaves runtime untouched')
     wall=1002;loop()
     check(w.seekers[2].LockonTarget==nil and reloadLoops==1,'live integration: second stable read enables filtering with no additional loop')
-    check(registrations==3,'live integration: updated build registers the seeker fields and lock capacity')
+    check(registrations==4,'live integration: the integrated watcher registers the active slot alongside the seeker and capacity fields')
     local firstRegistrations=registrations
     writeConfig(allOff);wall=1003;loop();wall=1004;loop()
     local idleReads=pawnReads
@@ -643,6 +643,29 @@ do
     writeConfig(partOn);wall=1010;loop();wall=1011;loop()
     check(duplicateWeapon.bMultipleLockOn==true and reloadLoops==1,
         'live integration: switching one_lock_per_target off restores the CDO flag with one dispatcher')
+    local function latestWatchMode()
+        logHandle=assert(realOpen(logFile));recorded=logHandle:read('a');logHandle:close()
+        local last
+        for line in recorded:gmatch('SEEK WATCH on:[^\n]*') do last = line end
+        return last or ''
+    end
+    check(latestWatchMode():find('one refill attempt per seeker',1,true),
+        'live integration: the existing multi-lock filter activates refill by default')
+    writeConfig(partOn .. 'diagnose_6aam_candidates=1\n');wall=1012;loop();wall=1013;loop()
+    check(registrations==firstRegistrations and reloadLoops==1 and latestWatchMode():find('read-only',1,true),
+        'live integration: an older installation can still request the read-only watch')
+    writeConfig(partOn .. 'diagnose_6aam_candidates=1\nrefill_6aam_candidates=0\ndiagnose_multilock_candidates=0\n')
+    wall=1014;loop();wall=1015;loop()
+    check(registrations==firstRegistrations and reloadLoops==1 and latestWatchMode():find('one refill attempt per seeker',1,true),
+        'live integration: the canonical diagnostic flag takes priority, and the old test flag cannot disable refill')
+    check(latestWatchMode():find('6 s per cleared wing seeker',1,true),
+        'live integration: an existing INI without a duration keeps the six-second default')
+    writeConfig(partOn .. 'seeker_search_seconds=10\n');wall=1016;loop();wall=1017;loop()
+    check(registrations==firstRegistrations and reloadLoops==1 and latestWatchMode():find('up to 4 Hz, 10 s',1,true),
+        'live integration: changing only search duration updates the existing watcher')
+    writeConfig(partOn .. 'seeker_search_seconds=99\n');wall=1018;loop();wall=1019;loop()
+    check(latestWatchMode():find('up to 4 Hz, 10 s',1,true),
+        'live integration: an invalid duration preserves the prior watcher settings')
     os.time=realTime
     io.open = realOpen
     os.remove(logFile)
