@@ -565,7 +565,7 @@ do
     check(nativeCalls == 1 and w.selected == w.fighter, 'main: mode 2 (value with a trailing comment) invokes native advancement with configured limit')
     w.tsc.SelectTarget = selectTarget
     io.open = function(path, mode)
-        if path == MULTILOCK_EXE and mode == 'rb' then return {seek=function() return 90 end, close=function() end} end
+        if path == MULTILOCK_EXE and mode == 'rb' then return {seek=function() return 551534193 end, close=function() end} end
         return realOpen(path, mode)
     end
     local registrations = 0
@@ -576,9 +576,9 @@ do
     check(loop == nil and registrations == 0 and duplicateWeapon.bMultipleLockOn == true,
         'main: unsupported build registers no hidden field and leaves the weapon flag alone')
     local logHandle, recorded
-    -- Drive the real file watcher and dispatcher from all-off to active and back, without loading main again.
+    -- Exercise the updated game build through the same entry point, including live INI reloads.
     io.open=function(path,mode)
-        if path==MULTILOCK_EXE and mode=='rb' then return {seek=function() return 551201904 end,close=function() end} end
+        if path==MULTILOCK_EXE and mode=='rb' then return {seek=function() return 551534192 end,close=function() end} end
         return realOpen(path,mode)
     end
     local realTime,wall=os.time,1000
@@ -588,7 +588,7 @@ do
     function pc.K2_GetPawn() pawnReads=pawnReads+1;return w.pawn end
     RegisterCustomProperty=function() registrations=registrations+1 end
     local allOff='[general]\nlive_config=1\npart_selection_filter=0\npart_multilock_filter=0\none_lock_per_target=0\n'
-    local partOn='[general]\nlive_config=1\npart_selection_filter=0\npart_multilock_filter=1\none_lock_per_target=0\nexclude_category=0/36\n'
+    local partOn='[general]\nlive_config=1\npart_selection_filter=0\npart_multilock_filter=1\nmultilock_weapon_only=1\none_lock_per_target=0\nexclude_category=0/36\n'
     writeConfig(allOff);dofile(MOD..'Scripts/main.lua');loop()
     check(reloadLoops==1 and pawnReads==0,'live integration: all-off watcher leaves game objects unread')
     w.seekers[1].LockonTarget,w.seekers[2].LockonTarget=w.bomber,w.turret1
@@ -596,6 +596,7 @@ do
     check(w.seekers[2].LockonTarget==w.turret1,'live integration: first changed file observation leaves runtime untouched')
     wall=1002;loop()
     check(w.seekers[2].LockonTarget==nil and reloadLoops==1,'live integration: second stable read enables filtering with no additional loop')
+    check(registrations==3,'live integration: updated build registers the seeker fields and lock capacity')
     local firstRegistrations=registrations
     writeConfig(allOff);wall=1003;loop();wall=1004;loop()
     local idleReads=pawnReads

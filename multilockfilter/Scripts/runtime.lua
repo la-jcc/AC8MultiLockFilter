@@ -8,7 +8,10 @@ local VERSION = options.version
 local scripts = assert(debug.getinfo(1, 'S').source:match('^@(.*[/\\])'), 'script folder unavailable')
 MULTILOCK_SCRIPTS = scripts
 local dir = scripts:gsub('[/\\]Scripts[/\\]$', '/')
-local BUILD_SIZE = 551201904
+local SUPPORTED_BUILD_SIZES = {
+    [551201904] = true,
+    [551534192] = true, -- Steam build 26581806
+}
 
 local function readIni(path)
     local data, section = {}, ''
@@ -83,7 +86,7 @@ if config.selection or config.multilock or config.persistFlag then
     local f = io.open(MULTILOCK_EXE or (dir .. '../../../AceCombat8.exe'), 'rb')
     local size = f and f:seek('end')
     if f then f:close() end
-    if size ~= BUILD_SIZE then
+    if not SUPPORTED_BUILD_SIZES[size] then
         config.selection, config.multilock, config.persistFlag = false, false, false
         log('selection, multilock and duplicate-lock fixes off: game build not recognized (' .. tostring(size) .. ' bytes)')
     end

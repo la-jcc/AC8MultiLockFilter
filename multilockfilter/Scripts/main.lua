@@ -1,5 +1,5 @@
 -- Single dispatcher for live INI replacement. No frame-loop duplication on reload.
-local VERSION = '0.12.0'
+local VERSION = '0.12.1'
 local scripts=assert(debug.getinfo(1,'S').source:match('^@(.*[/\\])'))
 MULTILOCK_SCRIPTS=scripts
 local dir=scripts:gsub('[/\\]Scripts[/\\]$','/')
