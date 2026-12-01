@@ -16,7 +16,7 @@ return function(env, S, config)
     local cycleLimit = config.cycleLimit or 8
 
     local function call(fn) local ok, v = pcall(fn); if ok then return v end end
-    local function label(o) local f = S.info(o); return f and f.label or '-' end
+    local label = S.label
 
     local function decide(tsc, sel)
         local root = S.root(sel)

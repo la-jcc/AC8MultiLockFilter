@@ -13,20 +13,9 @@ return function(env, S)
     end
     local C = {}
     C.__index = C
-    function C:special()
-        if self._special == nil then self._special = call(function() return self.pawn:IsSpecialWeaponArmed() end) == true end
-        return self._special
-    end
     function C:lists()
         if not self._lists then self._lists = S.lists(self.tsc) end
         return self._lists
-    end
-    function C:info(o)
-        self._facts = self._facts or {}
-        local id = S.id(o)
-        if not id then return end
-        if self._facts[id] == nil then self._facts[id] = S.info(o) or false end
-        return self._facts[id] or nil
     end
     function C:root(o)
         self._roots = self._roots or {}
@@ -39,31 +28,43 @@ return function(env, S)
         local r = self._roots[id]
         if r then return r[1], r[2] end
     end
-    -- Cheap, stable scope checks precede dynamic candidate reads. Boss protection still
-    -- applies whenever a part could otherwise be replaced.
+    -- Explicit seeker exclusions apply even when the main body cannot take the lock.
     function C:part(o, filter)
-        local root, id = self:root(o)
-        if not id then return nil, nil, 'not_part' end
+        local excluded
         if filter then
-            if not filter.allows(root) then return root, id, 'keep_mainlock_filtered' end
-            if not filter.rejectsTarget(o) then return root, id, 'keep_category_allowed' end
+            local rejected
+            rejected, excluded = filter.rejectsTarget(o)
+            if not rejected then return end
         end
+        local root, id = self:root(o)
+        if not id and not excluded then return end
+        if filter and not filter.allows(root or o) then return root, id, 'keep_mainlock_filtered' end
+        if not id then return nil, nil, 'clear_excluded', 'main body unavailable' end
         local l = self:lists()
-        if not l.ok then return root, id, 'keep_lists_unreadable' end
-        return root, id, parts.decide(id, l.cand, l.untarget)
+        local decision = l.ok and parts.decide(id, l.cand, l.untarget) or 'keep_lists_unreadable'
+        local rootExcluded = decision == 'replace' and filter and select(2, filter.rejectsTarget(root))
+        if rootExcluded then return root, id, 'clear_excluded', 'main body also excluded' end
+        if excluded and decision ~= 'replace' then return root, id, 'clear_excluded', decision end
+        return root, id, decision
+    end
+    local function seekerTarget(seeker)
+        local target = seeker.LockonTarget
+        if target == nil or not target:IsValid() then return target end
+        local id = target:GetAddress()
+        assert(type(id) == 'number' and id ~= 0, 'seeker target address unavailable')
+        return target, id
     end
     function C:entries()
         if self._entries == nil then
             self._entries = {}
             local ok = S.each(call(function() return self.tsc.LockonSeekers end), function(seeker, i)
-                local target = call(function() return seeker.LockonTarget end)
-                self._entries[i] = {i = i, seeker = seeker, target = target, id = S.id(target)}
+                local target, id = seekerTarget(seeker)
+                self._entries[i] = {i = i, seeker = seeker, target = target, id = id}
             end, 64)
             if not ok then self._entries = false end
         end
         return self._entries or nil
     end
-    function C:refreshEntries() self._entries=nil; return self:entries() end
     function C:held()
         local held = {}
         for _, e in ipairs(self:entries() or {}) do
@@ -73,16 +74,20 @@ return function(env, S)
     end
     function C:write(e, target, id)
         local ok = pcall(function() e.seeker.LockonTarget = target end)
-        -- Also refresh on failure: a following independent policy must see the actual field.
-        e.target = call(function() return e.seeker.LockonTarget end)
-        e.id = S.id(e.target)
-        return ok and e.id == id
+        local read, actual, actualId = pcall(seekerTarget, e.seeker)
+        if not read then self._entries = false; return false, false end
+        e.target, e.id = actual, actualId
+        return ok and actualId == id, true
     end
     function C:clear(e, preferred)
         for _, way in ipairs(preferred and {preferred} or {'nil', 'invalid'}) do
             local ok, target = true, nil
             if way == 'invalid' then ok, target = pcall(CreateInvalidObject) end
-            if ok and self:write(e, target, nil) then return true, way end
+            if ok then
+                local written, readable = self:write(e, target, nil)
+                if written then return true, way end
+                if not readable then break end
+            end
         end
         return false
     end
@@ -139,7 +144,7 @@ return function(env, S)
         if not l.ok then return nil, 'candidate lists unreadable' end
         local best, bestCos
         for _, o in ipairs(l.candList) do
-            local f = self:info(o)
+            local f = S.info(o)
             if f and cat ~= nil and f.cat == cat and (sub == nil or f.sub == sub) and (held[f.id] or 0) == 0
                 and not l.untarget[f.id] and (not accepts or accepts(o)) then
                 local oc, od = self:aim(o)

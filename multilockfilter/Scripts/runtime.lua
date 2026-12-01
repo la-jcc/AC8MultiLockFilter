@@ -67,7 +67,6 @@ end
 
 local env = {log = log, valid = valid}
 local S = dofile(scripts .. 'state.lua')(env)
-local targeting = dofile(scripts .. 'targeting.lua')(env, S)
 local filter
 if config.selection or config.multilock then
     local rules = dofile(scripts .. 'targetfilter.lua')
@@ -180,8 +179,6 @@ local function frame()
     local a = pawn:GetAddress()
     if a ~= owner then
         owner, errors = a, 0
-        S.reset()
-        if filter then filter.reset() end
         if fix then fix.reset() end
         if seek then seek.reset() end
         if persist then persist.reset() end
@@ -192,13 +189,13 @@ local function frame()
     if errors >= 10 then return end
     local tsc = pawn.TargetSelectionComponent
     if not valid(tsc) then return end
-    local ctx = seek and targeting.frame(pawn, tsc)
     if fix then fix.tick(tsc, now) end
-    if seek then seek.tick(pawn, tsc, now, ctx) end
+    if seek then seek.tick(pawn, tsc, now) end
 end
 
 local function tick()
     local ok, err = pcall(frame)
+    if fix or seek then S.reset() end
     if not ok then
         errors = errors + 1
         log('error: ' .. tostring(err) .. (errors >= 10 and '; stopped for this sortie' or ''))

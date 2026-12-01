@@ -500,6 +500,34 @@ do
     check(#w.calls == before and w.seekers[2].LockonTarget == nil,
         'main: missing multilock key defaults on without selection correction')
 
+    -- A later wave can reuse both the root and the part addresses in the same sortie.
+    do
+        local candidates = w.tsc.TargetCandidates
+        local oldRoot = obj('BP_OP1017_mr2k_CP_C_1', {GameObjectCategory = 1, GameObjectSubCategory = 1})
+        local oldWing = obj('OldWing', {GameObjectCategory = 0, GameObjectSubCategory = 36,
+            AttachedParentGameObject = oldRoot})
+        w.seekers[1].LockonTarget = oldWing
+        w.tsc.TargetCandidates = tarray({oldRoot, oldWing})
+        writeConfig('[general]\npart_selection_filter=0\npart_multilock_filter=1\ninclude_mainlock=model:TU-95\nexclude_category=0/36\n')
+        dofile(MOD .. 'Scripts/main.lua')
+        loop()
+        check(w.seekers[1].LockonTarget == oldWing, 'main: old root is outside the TU-95 scope')
+        local bomber = obj('BP_OP0011_tu95_CP_MS28_C_1', {GameObjectCategory = 1, GameObjectSubCategory = 9})
+        local wing = obj('BP_OP0011_tu95_CP_LeftChildWing_C_1', {GameObjectCategory = 0, GameObjectSubCategory = 36,
+            AttachedParentGameObject = bomber})
+        bomber.__addr, wing.__addr = oldRoot.__addr, oldWing.__addr
+        oldRoot.__valid, oldWing.__valid = false, false
+        w.seekers[1].LockonTarget = wing
+        w.tsc.TargetCandidates = tarray({bomber, wing})
+        loop()
+        local h = assert(io.open(logFile)); local logged = h:read('a'); h:close()
+        check(w.seekers[1].LockonTarget == bomber and logged:find(
+            ('-> BP_OP0011_tu95_CP_MS28_C_1#%08x'):format(bomber.__addr), 1, true),
+            'main: reused addresses resolve the new part, root, scope and log label')
+        w.tsc.TargetCandidates = candidates
+        w.seekers[1].LockonTarget = w.bomber
+    end
+
     w.selected = w.turret1
     w.seekers[2].LockonTarget = w.turret1
     writeConfig('[general]\npart_selection_filter=1\npart_multilock_filter=1\ninclude_mainlock=type:1/9\nexclude_mainlock=type:1/9\nexclude_category=1/0\n')

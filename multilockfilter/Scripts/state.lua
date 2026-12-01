@@ -1,12 +1,12 @@
 -- Reads of the player's TargetSelectionComponent and its targets, by reflected names only
--- (no hidden offsets). Per-object facts (name, category, parent) are cached by address for the sortie.
+-- (no hidden offsets). Addresses can be reused during a sortie; cache facts only for this update.
 local parts = dofile(MULTILOCK_SCRIPTS .. 'parts.lua')
 
 return function(env)
     local valid = env.valid
     local S = {}
     local MAX_INFO = 512
-    local info, infoCount = {}, 0
+    local info, infoCount = nil, 0
 
     local function call(fn) local ok, v = pcall(fn); if ok then return v end end
     function S.id(o)
@@ -49,25 +49,36 @@ return function(env)
         return ok and n <= limit, math.min(n, limit)
     end
 
-    -- Facts about one target, read once per address.
+    -- Facts about one target, read once per address per update.
     function S.info(o)
         local a = id(o)
         if not a then return nil end
-        local f = info[a]
+        local f = info and info[a]
         if f then return f end
         f = {id = a}
-        local name = call(function() return o:GetFName():ToString() end)
-        f.name = type(name) == 'string' and name or '?'
-        f.label = string.format('%s#%08x', f.name, math.floor(a) % 0x100000000)
         f.cat = call(function() return o.GameObjectCategory end)
         f.sub = call(function() return o.GameObjectSubCategory end)
-        f.rate = call(function() return o.DamageRateToParent end)
-        local parent = call(function() return o.AttachedParentGameObject end)
-        f.parentId = id(parent)
-        f.parent = f.parentId and parent or nil
-        if infoCount >= MAX_INFO then info, infoCount = {}, 0 end
+        if not info or infoCount >= MAX_INFO then info, infoCount = {}, 0 end
         info[a], infoCount = f, infoCount + 1
         return f
+    end
+
+    local function name(o, f)
+        if not f.name then
+            local n = call(function() return o:GetFName():ToString() end)
+            f.name = type(n) == 'string' and n or '?'
+        end
+        return f.name
+    end
+
+    function S.name(o)
+        local f = S.info(o)
+        return f and name(o, f) or nil
+    end
+
+    function S.label(o)
+        local f = S.info(o)
+        return f and string.format('%s#%08x', name(o, f), math.floor(f.id)) or '-'
     end
 
     -- Class names are stable across spawned instances; read only when a filter needs one.
@@ -83,7 +94,12 @@ return function(env)
 
     function S.parentOf(o)
         local f = S.info(o)
-        return f and f.parent or nil
+        if not f then return nil end
+        if f.parent == nil then
+            local parent = call(function() return o.AttachedParentGameObject end)
+            f.parent = id(parent) and parent or false
+        end
+        return f.parent or nil
     end
     -- Root of a part (nil when o is not a part) and the chain depth.
     function S.root(o) return parts.root(o, S.parentOf, id) end
@@ -102,6 +118,6 @@ return function(env)
         return r
     end
 
-    function S.reset() info, infoCount = {}, 0 end
+    function S.reset() info, infoCount = nil, 0 end
     return S
 end

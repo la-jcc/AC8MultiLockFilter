@@ -1,5 +1,5 @@
 -- [general] root scope and actual-target category rules. Root names are matched by stable
--- model/class/type, not by transient instance address; results are cached per sortie.
+-- model/class/type, not by transient instance address.
 local M = {}
 
 local aliases = {
@@ -70,7 +70,6 @@ function M.new(includeRaw, excludeRaw, S, includeCategoryRaw, excludeCategoryRaw
     local excludeCategory
     excludeCategory, err = parseCategories(excludeCategoryRaw, 'exclude_category')
     if not excludeCategory then return nil, err end
-    local cache = {}
     local filter = {}
     local function matches(entries, root, info)
         for _, entry in ipairs(entries) do
@@ -80,7 +79,7 @@ function M.new(includeRaw, excludeRaw, S, includeCategoryRaw, excludeCategoryRaw
                 if entry.kind == 'class' then
                     local class = S.className(root)
                     if class and class:lower() == entry.value then return true end
-                elseif hasModel(info.name, entry.value) or hasModel(S.className(root), entry.value) then
+                elseif hasModel(S.name(root), entry.value) or hasModel(S.className(root), entry.value) then
                     return true
                 end
             end
@@ -90,11 +89,7 @@ function M.new(includeRaw, excludeRaw, S, includeCategoryRaw, excludeCategoryRaw
     function filter.allows(root)
         local info = S.info(root)
         if not info then return false end
-        local known = cache[info.id]
-        if known ~= nil then return known end
-        local allowed = (#include == 0 or matches(include, root, info)) and not matches(exclude, root, info)
-        cache[info.id] = allowed
-        return allowed
+        return (#include == 0 or matches(include, root, info)) and not matches(exclude, root, info)
     end
     local function matchesCategory(entries, info)
         for _, entry in ipairs(entries) do
@@ -102,14 +97,13 @@ function M.new(includeRaw, excludeRaw, S, includeCategoryRaw, excludeCategoryRaw
         end
         return false
     end
-    -- Only callers that already found an attached part use this. Missing enum values stay untouched.
+    -- Explicit exclusions also apply when a seeker cannot be moved to a main body.
     function filter.rejectsTarget(target)
         local info = S.info(target)
         if not info or type(info.cat) ~= 'number' or type(info.sub) ~= 'number' then return false end
-        return matchesCategory(excludeCategory, info) or
-            (#includeCategory > 0 and not matchesCategory(includeCategory, info))
+        local excluded = matchesCategory(excludeCategory, info)
+        return excluded or (#includeCategory > 0 and not matchesCategory(includeCategory, info)), excluded
     end
-    function filter.reset() cache = {} end
     return filter
 end
 

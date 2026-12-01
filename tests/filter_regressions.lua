@@ -6,7 +6,7 @@ return function(H)
         local env, lines = newEnv()
         local S = dofile(MULTILOCK_SCRIPTS .. 'state.lua')(env)
         local T = dofile(MULTILOCK_SCRIPTS .. 'targeting.lua')(env, S)
-        local filter = assert(dofile(MULTILOCK_SCRIPTS .. 'targetfilter.lua').new('', '', S, '', '1/0'))
+        local filter = assert(dofile(MULTILOCK_SCRIPTS .. 'targetfilter.lua').new('', '', S, '1/9,1/1', ''))
         w.reads = {}
         local function at(o, x, y)
             function o.K2_GetActorLocation()
@@ -66,9 +66,55 @@ return function(H)
         w.filter = assert(dofile(MULTILOCK_SCRIPTS .. 'targetfilter.lua').new('', '', w.S, '', '0/36'))
         w.seek = dofile(MULTILOCK_SCRIPTS .. 'seekerfix.lua')(w.env, w.S, {filter = w.filter})
         local reads, readLists = 0, w.S.lists
+        local roots, root = 0, w.S.root
+        function w.S.root(o) roots = roots + 1; return root(o) end
         function w.S.lists(tsc) reads = reads + 1; return readLists(tsc) end
-        w.tick(0, true); w.tick(0.01, true)
-        check(reads == 0 and w.reads[w.pawn] == nil, 'performance: allowed parts read neither candidate lists nor geometry')
+        w.seekers[2].LockonTarget = w.bomber
+        local ctx = w.T.frame(w.pawn, w.tsc)
+        function ctx:held() error('ordinary locks do not need an occupancy map') end
+        w.seek.tick(w.pawn, w.tsc, 0, ctx)
+        check(roots == 0 and reads == 0 and w.reads[w.pawn] == nil,
+            'performance: allowed targets read neither parent chains, candidate lists nor geometry')
+    end
+    do
+        local w = scenario()
+        local reads, enumerate = 0, w.tsc.LockonSeekers.ForEach
+        function w.tsc.LockonSeekers:ForEach(fn) reads = reads + 1; return enumerate(self, fn) end
+        w.special = false
+        w.seek.tick(w.pawn, w.tsc, 0)
+        w.special, w.tsc.MultiLockMaxTargets = true, 1
+        w.seek.tick(w.pawn, w.tsc, 0.01)
+        check(reads == 0, 'performance: ordinary and single-lock weapons do not read seekers')
+    end
+    do
+        local w = scenario()
+        local b1 = obj('BP_OP0008_b01b_CP_MS28_C_1', {GameObjectCategory = 1, GameObjectSubCategory = 9})
+        local tu95 = obj('BP_OP0011_tu95_CP_MS28_C_1', {GameObjectCategory = 1, GameObjectSubCategory = 9})
+        local right = obj('B1RightWing', {GameObjectCategory = 0, GameObjectSubCategory = 36, AttachedParentGameObject = b1})
+        local left = obj('TU95LeftWing', {GameObjectCategory = 0, GameObjectSubCategory = 36, AttachedParentGameObject = tu95})
+        local filter = assert(dofile(MULTILOCK_SCRIPTS .. 'targetfilter.lua').new('', '', w.S, '', '0/36'))
+        local seek = dofile(MULTILOCK_SCRIPTS .. 'seekerfix.lua')(w.env, w.S, {filter = filter, weaponOnly = true})
+        w.seekers[1].LockonTarget, w.seekers[2].LockonTarget = right, left
+        w.tsc.TargetCandidates = tarray({right, left, b1})
+        seek.tick(w.pawn, w.tsc, 0)
+        check(w.seekers[1].LockonTarget == b1 and w.seekers[2].LockonTarget == nil and
+            has(w.lines, 'excluded category; keep_root_not_candidate'),
+            'bombers: move a B-1 wing to its root and clear an excluded TU-95 wing with an unavailable root')
+        local logged = #w.lines
+        seek.tick(w.pawn, w.tsc, 0.01)
+        check(#w.lines == logged, 'bombers: steady native assignments trigger no further corrections')
+        w.seekers[2].LockonTarget = left
+        w.tsc.TargetCandidates = tarray({right, left, b1, tu95})
+        seek.tick(w.pawn, w.tsc, 0.02)
+        check(w.seekers[2].LockonTarget == tu95, 'bombers: TU-95 wing moves once its root becomes a candidate')
+        w.seekers[1].LockonTarget, w.seekers[2].LockonTarget = right, left
+        right.AttachedParentGameObject = nil
+        w.S.reset()
+        w.tsc.UnTargetableCandidates = tarray({tu95})
+        seek.tick(w.pawn, w.tsc, 0.03)
+        check(w.seekers[1].LockonTarget == nil and w.seekers[2].LockonTarget == nil and
+            has(w.lines, 'excluded category; main body unavailable') and has(w.lines, 'excluded category; keep_root_untargetable'),
+            'bombers: exclusions clear parentless wings and wings with untargetable roots')
     end
 
     -- Failure and cone boundaries must not corrupt subsequent occupancy or share seeker cones.
@@ -83,6 +129,36 @@ return function(H)
         local ctx = w.tick(0, true)
         check(has(w.lines, 'SEEK move 1 failed') and ctx:held()[w.S.id(w.fighter)] == 1 and not ctx:held()[w.S.id(w.bomber)],
             'failure: unexpected write readback refreshes snapshot without reserving intended root')
+    end
+    do
+        local w = scenario()
+        local s, oldIndex = w.seekers[1], getmetatable(w.seekers[1]).__index
+        setmetatable(s, {__index = function(_, k)
+            if k == 'LockonTarget' then error('unreadable target') end
+            return oldIndex[k]
+        end})
+        w.seekers[2].LockonTarget = w.turret1
+        w.tick(0, true)
+        check(w.seekers[2].LockonTarget == w.turret1 and #w.lines == 0,
+            'failure: unreadable seeker cannot make a root look vacant')
+    end
+    do
+        local w = scenario()
+        local s, oldIndex = w.seekers[2], getmetatable(w.seekers[2]).__index
+        local writes = 0
+        setmetatable(s, {__index = function(_, k)
+            if k == 'LockonTarget' then
+                if writes > 0 then error('unreadable readback') end
+                return w.turret1
+            end
+            return oldIndex[k]
+        end, __newindex = function(o, k, value)
+            if k == 'LockonTarget' then writes = writes + 1 else rawset(o, k, value) end
+        end})
+        w.seekers[1].LockonTarget = w.bomber
+        local ctx = w.tick(0, true)
+        check(writes == 1 and has(w.lines, 'SEEK clear 2 failed') and not ctx:entries(),
+            'failure: an unreadable clear readback cannot count as success or trigger a second write')
     end
     do
         local w = scenario()

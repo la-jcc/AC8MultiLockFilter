@@ -20,6 +20,23 @@ return function(H)
         F.tick(p.pawn); agm.bMultipleLockOn = 7
         F.restore('other mod')
         H.check(agm.bMultipleLockOn == 7, 'one lock flag: restore leaves a value another mod changed meanwhile')
+        local retryValue, rejectRestore = true, true
+        local retry = H.obj('Retry', {MultipleLockOnMaxNum=2})
+        local index = getmetatable(retry).__index
+        setmetatable(retry, {__index=function(_, k)
+            if k == 'bMultipleLockOn' then return retryValue end
+            return index[k]
+        end, __newindex=function(o, k, value)
+            if k ~= 'bMultipleLockOn' then rawset(o, k, value)
+            elseif not (value == true and rejectRestore) then retryValue = value end
+        end})
+        p.pawn.PlayerWeaponActivator.EquippedWeapons.Configs = {{WeaponClassDefaultObject=retry}}
+        F.tick(p.pawn)
+        H.check(retryValue == false and not F.restore('test') and F.active(),
+            'one lock flag: silently rejected restore remains tracked')
+        rejectRestore = false
+        H.check(F.restore('retry') and retryValue == true and not F.active(),
+            'one lock flag: a later restore can succeed')
         agm.bMultipleLockOn = true
         local stuck = H.obj('Stuck', {MultipleLockOnMaxNum=2})
         setmetatable(stuck, {__index=function(_, k) if k == 'bMultipleLockOn' then return true end return H.obj('X')[k] end,

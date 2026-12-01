@@ -22,10 +22,10 @@ return function(env, S, isExcluded)
             local w = call(function() return configs[i].WeaponClassDefaultObject end)
             local id = S.id(w)
             if id and not applied[id] then
-                local max = call(function() return w.MultipleLockOnMaxNum end)
                 local multi = call(function() return w.bMultipleLockOn end)
-                local skip = call(function() return isExcluded(w) end)
-                if multi == true and type(max) == 'number' and max % 1 == 0 and max >= 2 and skip == false then
+                local max = multi == true and call(function() return w.MultipleLockOnMaxNum end)
+                if type(max) == 'number' and max % 1 == 0 and max >= 2 and
+                    call(function() return isExcluded(w) end) == false then
                     local ok = pcall(function() w.bMultipleLockOn = false end)
                     if ok and call(function() return w.bMultipleLockOn end) == false then
                         applied[id] = {obj = w, label = name(w)}
@@ -45,10 +45,12 @@ return function(env, S, isExcluded)
     function P.restore(reason)
         local failed
         for id, rec in pairs(applied) do
-            local ok = pcall(function()
-                if env.valid(rec.obj) and rec.obj.bMultipleLockOn == false then rec.obj.bMultipleLockOn = true end
+            local ok, restored = pcall(function()
+                if not env.valid(rec.obj) or rec.obj.bMultipleLockOn ~= false then return true end
+                rec.obj.bMultipleLockOn = true
+                return rec.obj.bMultipleLockOn == true
             end)
-            if ok then applied[id] = nil else failed = rec.label end
+            if ok and restored then applied[id] = nil else failed = rec.label end
         end
         scanned = nil
         if failed then return false, 'FLAG restore failed for ' .. failed end

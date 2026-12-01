@@ -7,23 +7,12 @@ return function(env, S, config)
     local WINDOW, BURST, HOLD = 2, 60, 5
     local stamps, holdUntil, errors, last, repeats, clearWith, told = {}, -1e9, 0, {}, 0, nil, {}
     local function call(fn) local ok, v = pcall(fn); if ok then return v end end
-    local function label(o) local f = S.info(o); return f and f.label or '-' end
-    local function eligible(ctx)
-        if ctx.partWeaponEligible == nil then
-            if not config.weaponOnly then ctx.partWeaponEligible = true
-            else
-                local capacity = ctx:special() and call(function() return ctx.tsc.MultiLockMaxTargets end)
-                ctx.partWeaponEligible = type(capacity) == 'number' and capacity % 1 == 0 and capacity >= 2 and capacity <= 64
-            end
-        end
-        return ctx.partWeaponEligible
-    end
-    -- The coordinator may ask this even while writes are paused: do not introduce a target
-    -- this enabled policy rejects. With the weapon gate closed there is no part veto.
-    function K.rejects(ctx, target)
-        if not eligible(ctx) then return false end
-        local _, _, decision = ctx:part(target, config.filter)
-        return decision == 'replace'
+    local label = S.label
+    local function eligible(pawn, tsc)
+        if not config.weaponOnly then return true end
+        if call(function() return pawn:IsSpecialWeaponArmed() end) ~= true then return false end
+        local capacity = call(function() return tsc.MultiLockMaxTargets end)
+        return type(capacity) == 'number' and capacity % 1 == 0 and capacity >= 2 and capacity <= 64
     end
     local function note(i, text)
         if last[i] == text then repeats = repeats + 1; return end
@@ -51,41 +40,45 @@ return function(env, S, config)
     end
     function K.tick(pawn, tsc, now, ctx)
         if errors >= 3 or now < holdUntil then return end
+        if not eligible(pawn, tsc) then return end
         ctx = ctx or targeting.frame(pawn, tsc)
-        if not eligible(ctx) then return end
         local entries = ctx:entries()
         if not entries then return end
-        local held = ctx:held()
-        local acceptCache = {}
+        local held, acceptCache
         local function accepts(o)
             local id = S.id(o)
             if not id then return false end
+            acceptCache = acceptCache or {}
             if acceptCache[id] == nil then
                 local root, rootId = ctx:root(o)
                 local l = ctx:lists()
+                local excluded = config.filter and select(2, config.filter.rejectsTarget(o))
                 -- Preserve the part policy's existing alternate scope: same category AND
                 -- subcategory, allowed root scope, no replaceable attached alternate.
-                acceptCache[id] = (not config.filter or config.filter.allows(root or o)) and
+                acceptCache[id] = not excluded and (not config.filter or config.filter.allows(root or o)) and
                     not (root and parts.decide(rootId, l.cand, l.untarget) == 'replace')
             end
             return acceptCache[id]
         end
         for _, e in ipairs(entries) do
             if e.id then
-                local root, rootId, decision = ctx:part(e.target, config.filter)
-                if root then
-                    if decision ~= 'replace' then keep(e, decision)
+                local root, rootId, decision, why = ctx:part(e.target, config.filter)
+                if root or decision == 'clear_excluded' then
+                    if decision ~= 'replace' and decision ~= 'clear_excluded' then keep(e, decision)
                     else
                         if not throttle(now) then return end
                         local from, fromId = e.target, e.id
-                        local target, why, model
-                        local mode = 'move'
-                        if (held[rootId] or 0) == 0 then target = root
-                        else
-                            mode = 'retarget'
-                            local info = ctx:info(root)
-                            if info and info.sub ~= nil then
-                                target, why, model = ctx:another(e, info.cat, info.sub, held, accepts)
+                        local target, model
+                        local mode = 'clear'
+                        if decision == 'replace' then
+                            held = held or ctx:held()
+                            if (held[rootId] or 0) == 0 then target, mode = root, 'move'
+                            else
+                                local info = S.info(root)
+                                if info and info.sub ~= nil then
+                                    target, why, model = ctx:another(e, info.cat, info.sub, held, accepts)
+                                end
+                                if target then mode = 'retarget' end
                             end
                         end
                         if model and not told.model then
@@ -94,19 +87,25 @@ return function(env, S, config)
                                 label(from), model[1], model[2]/100, model[3], model[4]/100))
                         end
                         local ok, way
-                        if target then ok = ctx:write(e, target, S.id(target))
-                        else ok, way = ctx:clear(e, clearWith); mode = 'clear' end
+                        if target then
+                            local id = S.id(target)
+                            ok = id ~= nil and ctx:write(e, target, id)
+                        else ok, way = ctx:clear(e, clearWith) end
                         if not ok then
                             errors = errors + 1
                             env.log(string.format('SEEK %s %d failed%s', mode, e.i, errors >= 3 and '; stopped for this sortie' or ''))
                             return -- occupancy may have changed unexpectedly; retry from fresh reads next frame
                         end
-                        held[fromId] = held[fromId] - 1
-                        if e.id then held[e.id] = (held[e.id] or 0) + 1 end
+                        if held then
+                            held[fromId] = held[fromId] - 1
+                            if e.id then held[e.id] = (held[e.id] or 0) + 1 end
+                        end
                         if way and not clearWith then clearWith = way; env.log('SEEK clear works with ' .. way) end
                         if mode == 'move' then note(e.i, string.format('SEEK move %d: %s -> %s', e.i, label(from), label(target)))
                         elseif mode == 'retarget' then
                             note(e.i, string.format('SEEK retarget %d: %s -> %s (root %s already held)', e.i, label(from), label(target), label(root)))
+                        elseif decision == 'clear_excluded' then
+                            note(e.i, string.format('SEEK clear %d: %s (excluded category; %s)', e.i, label(from), why))
                         else note(e.i, string.format('SEEK clear %d: %s (root %s already held%s)', e.i, label(from), label(root), why and ('; ' .. why) or '')) end
                     end
                 end
