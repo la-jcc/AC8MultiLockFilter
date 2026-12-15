@@ -606,7 +606,7 @@ do
     local logHandle, recorded
     -- Exercise the updated game build through the same entry point, including live INI reloads.
     io.open=function(path,mode)
-        if path==MULTILOCK_EXE and mode=='rb' then return {seek=function() return 551534192 end,close=function() end} end
+        if path==MULTILOCK_EXE and mode=='rb' then return {seek=function() return 553301616 end,close=function() end} end
         return realOpen(path,mode)
     end
     local realTime,wall=os.time,1000
