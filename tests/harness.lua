@@ -604,9 +604,9 @@ do
     check(loop == nil and registrations == 0 and duplicateWeapon.bMultipleLockOn == true,
         'main: unsupported build registers no hidden field and leaves the weapon flag alone')
     local logHandle, recorded
-    -- Exercise the updated game build through the same entry point, including live INI reloads.
+    -- Exercise the updated game build (Steam 27524536) through the same entry point, including live INI reloads.
     io.open=function(path,mode)
-        if path==MULTILOCK_EXE and mode=='rb' then return {seek=function() return 553301616 end,close=function() end} end
+        if path==MULTILOCK_EXE and mode=='rb' then return {seek=function() return 533229168 end,close=function() end} end
         return realOpen(path,mode)
     end
     local realTime,wall=os.time,1000

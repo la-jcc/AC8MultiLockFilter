@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.7 - 2026-12-24
+
+- Added support for the 2026.12.24 game update on Steam (build 27524536). Earlier supported builds still work.
+
+## 0.12.6 - 2026-12-15
+
+- Added support for the 2026.12.15 game update on Steam (build 27079173).
+
 ## 0.12.5 - 2026-12-02
 
 - Fixed a case where some multi-lock seekers stayed empty after excluded wing locks were cleared and new targets entered range later.

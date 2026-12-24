@@ -11,7 +11,8 @@ local dir = scripts:gsub('[/\\]Scripts[/\\]$', '/')
 local SUPPORTED_BUILD_SIZES = {
     [551201904] = true,
     [551534192] = true, -- Steam build 26581806
-    [553301616] = true,
+    [553301616] = true, -- Steam build 27079173
+    [533229168] = true, -- Steam build 27524536
 }
 
 local function readIni(path)
